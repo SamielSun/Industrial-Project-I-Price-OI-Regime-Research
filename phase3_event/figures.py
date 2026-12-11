@@ -23,6 +23,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.gridspec import GridSpec  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -192,22 +193,98 @@ def lane_panel(sub: pd.DataFrame, hs, title, ylab, color, *, scale=1e4, unit="bp
     return ax
 
 
-def lane_figure(rows, hs, suptitle, foot, unit, figsize=(7.4, 7.2), **kw):
-    """rows: [(lane 名, sub DataFrame, 颜色)]，从上到下排列。"""
-    fig, axes = plt.subplots(len(rows), 1, figsize=figsize, sharex=True)
-    if len(rows) == 1:
-        axes = [axes]
-    for ax, (nm, sub, color) in zip(axes, rows):
-        plt.sca(ax)
-        lane_panel(sub, hs, nm, unit, color, **kw)
-    axes[-1].set_xticks(np.arange(len(hs)))
-    axes[-1].set_xticklabels([f"{h}h" for h in hs], fontsize=8)
-    axes[-1].set_xlabel("forward horizon", fontsize=8.5)
-    fig.suptitle(suptitle, fontsize=11, y=0.995)
-    fig.text(0.5, 0.005, foot, ha="center", fontsize=7.0, color="0.35")
-    fig.tight_layout(rect=(0, 0.02, 1, 0.985))
-    return fig
 
+
+def two_panel_figure(exp_ev, exp_cd, *, pct, ylab, suptitle, foot):
+    """左右双栏：event weighting vs contract-day weighting，各自一图一表。
+
+    左栏读 exp1_4（实验 1 / 3），右栏读 robust_daily（实验 15）。
+    两栏共用期限轴与颜色，但各自独立缩放。
+    """
+    ev = read_table("exp1_4")
+    cd = read_table("robust_daily")
+    sev, scd = ev[ev["experiment"] == exp_ev], cd[cd["experiment"] == exp_cd]
+    hs = [1, 4, 8, 24]
+
+    def _vals(sub, cell):
+        s = sub[sub["cell"] == cell].set_index("h")
+        y, lo, hi, ts = [], [], [], []
+        for h in hs:
+            e, l, u = (float(s.loc[h, k]) for k in ("estimate", "ci_lo", "ci_hi"))
+            if pct:
+                e, l, u = [(np.exp(v) - 1.0) * 100.0 for v in (e, l, u)]
+            else:
+                e, l, u = e * 1e4, l * 1e4, u * 1e4
+            y.append(e); lo.append(l); hi.append(u); ts.append(float(s.loc[h, "t"]))
+        return map(np.asarray, (y, lo, hi, ts))
+
+    def _panel(ax, cell, sub):
+        y, lo, hi, ts = _vals(sub, cell)
+        x = np.arange(len(hs))
+        ax.errorbar(x, y, yerr=[y - lo, hi - y], fmt="none", ecolor=COLORS[cell],
+                    elinewidth=1.1, capsize=3)
+        sig = np.abs(ts) > 1.96
+        ax.scatter(x[sig], y[sig], s=32, color=COLORS[cell], zorder=3)
+        ax.scatter(x[~sig], y[~sig], s=32, facecolor="white", edgecolor=COLORS[cell],
+                   linewidth=1.4, zorder=3)
+        ax.axhline(0, color="0.45", lw=0.7)
+        for xi, yi, ti in zip(x, y, ts):
+            ax.annotate(f"{yi:+.2f}\nt {ti:+.2f}", (xi, yi), textcoords="offset points",
+                        xytext=(0, 10), ha="center", va="bottom", fontsize=6.0,
+                        color=COLORS[cell], linespacing=1.05, clip_on=False)
+        ax.set_xlim(-0.5, 3.5)
+        ax.grid(axis="y", lw=0.3, alpha=0.4)
+        ax.tick_params(labelsize=6.8)
+        ax.set_ylabel(ylab, fontsize=7.8)
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{h}h" for h in hs], fontsize=8)
+        ax.set_xlabel("forward horizon", fontsize=8)
+        span = max(hi.max() - lo.min(), 1e-9)
+        ax.set_ylim(lo.min() - 0.22 * span, hi.max() + 0.55 * span)
+        ax.set_title(cell, fontsize=8.5, loc="left", pad=2)
+
+    def _table(ax, sub):
+        ax.axis("off")
+        header = ["state"] + [f"{h}h" for h in hs]
+        rows = []
+        for c in CELLS:
+            s = sub[sub["cell"] == c].set_index("h")
+            r = [c]
+            for h in hs:
+                e, t = float(s.loc[h, "estimate"]), float(s.loc[h, "t"])
+                r.append(f"{(np.exp(e) - 1) * 100:+.2f}% ({t:+.2f})" if pct
+                         else f"{e * 1e4:+.2f}bp ({t:+.2f})")
+            rows.append(r)
+        tb = ax.table(cellText=rows, colLabels=header, loc="center", cellLoc="center")
+        tb.auto_set_font_size(False)
+        tb.set_fontsize(7.1)
+        tb.scale(1, 1.45)
+        for (i, _j), cell in tb.get_celld().items():
+            cell.set_edgecolor("#cbd5e0")
+            cell.set_linewidth(0.5)
+            if i == 0:
+                cell.set_facecolor("#14365C")
+                cell.set_text_props(color="white", weight="bold")
+            else:
+                cell.set_facecolor("#f7fafc" if i % 2 else "white")
+        ax.set_title("estimate (t)" if not pct else "% higher (t)", fontsize=7.4,
+                     loc="left", color="#4a5568", pad=2)
+
+    fig = plt.figure(figsize=(13.6, 10.2))
+    gs = GridSpec(5, 2, figure=fig, height_ratios=[1, 1, 1, 1, 1.35],
+                  width_ratios=[1, 1], hspace=0.62, wspace=0.16,
+                  left=0.065, right=0.985, top=0.90, bottom=0.055)
+    for col, (use_cd, lab) in enumerate([
+            (False, "Event weighting  ·  one vote per event-hour"),
+            (True, "Contract-day weighting  ·  one vote per signal-day")]):
+        fig.text(0.265 + col * 0.47, 0.925, lab, ha="center", fontsize=10.5,
+                 color="#14365C", weight="bold")
+        for k, c in enumerate(CELLS):
+            _panel(fig.add_subplot(gs[k, col]), c, scd if use_cd else sev)
+        _table(fig.add_subplot(gs[4, col]), scd if use_cd else sev)
+    fig.suptitle(suptitle, fontsize=12, y=0.975)
+    fig.text(0.5, 0.016, foot, ha="center", fontsize=7.2, color="#4a5568")
+    return fig
 
 def main() -> int:
     # 旧版本留下的文件必须删掉，否则会打开旧图误以为"图没变"
@@ -222,9 +299,6 @@ def main() -> int:
     ep = read_table("event_path")
     hs = sorted(int(v) for v in d["h"].dropna().unique())
 
-    ci_foot = ("error bars = 95% CI (two-way clustered on contract + month);  "
-               "filled marker = |t| > 1.96;  labels show the estimate and its t.")
-
     def _f_bp(row, scale=1e4, suffix="bp"):
         """一行 → '+2.51bp (+3.41)'；没有 t 的列只给数值。"""
         e = float(row["estimate"]) * scale
@@ -232,31 +306,14 @@ def main() -> int:
             return f"{e:+.2f}{suffix}"
         return f"{e:+.2f}{suffix} ({float(row['t']):+.2f})"
 
-    def tab_lane(exp, *, pct=False, only_est=False, title=None):
-        """把某个 experiment 的 4 格 × 4 期限排成「上图下表」用的表。"""
-        sub = d[d["experiment"] == exp]
-        rows = []
-        for c in CELLS:
-            s = sub[sub["cell"] == c].set_index("h")
-            cells = []
-            for h in hs:
-                if h not in s.index:
-                    cells.append("—")
-                    continue
-                e = float(s.loc[h, "estimate"])
-                v = (f"{(np.exp(e) - 1.0) * 100.0:+.2f}%" if pct else f"{e * 1e4:+.2f}bp")
-                cells.append(v if only_est else f"{v} ({float(s.loc[h, 't']):+.2f})")
-            rows.append([c] + cells)
-        return (["state"] + [f"{h}h" for h in hs], rows, title)
-
-    def rows_of(exp):
-        return [(c, d[(d["experiment"] == exp) & (d["cell"] == c)], COLORS[c]) for c in CELLS]
-
-    # ---- Fig 1 平均收益 ----
-    save(lane_figure(rows_of("1 收益·均值"), hs,
-                     "Fig 1 · Mean forward return: each state vs the price-only benchmark",
-                     ci_foot, "Δ excess return (bp)", figsize=(7.4, 7.6)),
-         "f01_mean_return.png", table=tab_lane("1 收益·均值", title="estimate (t)"))
+    # ---- Fig 1 平均收益：event vs contract-day 双栏 ----
+    save(two_panel_figure(
+        "1 收益·均值", "15 日频·收益", pct=False, ylab="Δ excess return (bp)",
+        suptitle="Fig 1 · Mean forward return: event weighting vs contract-day weighting",
+        foot="Left: event-weighted, 256,079 event-hours.  Right: contract-day-weighted, "
+             "139,670 signal-days.  Error bars = 95% CI (two-way clustered); "
+             "filled marker = |t| > 1.96."),
+        "f01_mean_return.png")
 
     if not DECK:          # Fig 2 本身是两张表，演示版用 pptx 原生表格代替
         # ---- Fig 2 均值表 + 中位数表（两张表，一张图）----
@@ -299,13 +356,13 @@ def main() -> int:
     def pct(v):
         return (np.exp(v) - 1.0) * 100.0
 
-    save(lane_figure(rows_of("3 波动"), hs,
-                     "Fig 3 · Realised volatility: how much higher than the benchmark",
-                     ci_foot + "  The 1h column is the size of a one-bar move, not volatility.",
-                     "% higher than benchmark", figsize=(7.4, 7.6),
-                     scale=1.0, transform=pct),
-         "f03_volatility.png",
-         table=tab_lane("3 波动", pct=True, title="% higher than benchmark (t)"))
+    save(two_panel_figure(
+        "3 波动", "15 日频·波动", pct=True, ylab="% higher than benchmark",
+        suptitle="Fig 3 · Realised volatility: event weighting vs contract-day weighting",
+        foot="Left: event-weighted, 256,079 event-hours.  Right: contract-day-weighted, "
+             "139,670 signal-days.  Error bars = 95% CI (two-way clustered); "
+             "filled marker = |t| > 1.96.  The 1h column is the size of a one-bar move, not volatility."),
+        "f03_volatility.png")
 
     # ---- Fig 5-7 + 四状态：四条多空价差，全部池化口径（实验 5 / 6 / 7 / 9 的水平）----
     singles = [("Price only", "5 纯价格", "#4a5568"),
