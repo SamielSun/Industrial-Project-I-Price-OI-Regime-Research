@@ -86,12 +86,17 @@ def roll(a: np.ndarray, h: int, how: str) -> np.ndarray:
     r = getattr(pd.DataFrame(a).rolling(h), how)().to_numpy()
     return lead(r, h - 1)
 
-def mdd(eq: np.ndarray, h: int) -> np.ndarray:
-    """净值 eq 在窗口内的最大峰谷回撤；峰值从入场（净值 1.0）起算。"""
-    peak = np.maximum(eq, 1.0)
-    worst = np.minimum(0.0, eq / peak - 1.0)
+def mdd_from_close(close: np.ndarray, entry: np.ndarray, h: int, short: bool = False) -> np.ndarray:
+    """窗口内从入场净值 1.0 起算的真实累计最大峰谷回撤。"""
+    eq0 = close / entry
+    if short:
+        eq0 = 2.0 - eq0
+    peak = np.maximum(eq0, 1.0)
+    worst = np.minimum(0.0, eq0 / peak - 1.0)
     for j in range(1, h):
-        cur = lead(eq, j)
+        cur = lead(close, j) / entry
+        if short:
+            cur = 2.0 - cur
         peak = np.maximum(peak, cur)
         worst = np.minimum(worst, cur / peak - 1.0)
     return worst
@@ -149,8 +154,8 @@ def run_fp() -> int:
         exc_max = roll(high, h, "max") / entry - 1.0
         exc_min = roll(low, h, "min") / entry - 1.0
         ok = (roll(valid.astype("float32"), h, "sum") == h) & entry_ok
-        mdl = mdd(close / entry, h)
-        mds = mdd(2.0 - close / entry, h)
+        mdl = mdd_from_close(close, entry, h, short=False)
+        mds = mdd_from_close(close, entry, h, short=True)
         for name, arr in [
             (f"fwd_{h}h", fwd),
             (f"rv_{h}h", rv),
@@ -582,7 +587,8 @@ def run_pn() -> int:
         order = np.argsort(k, kind="stable")
         k, f, r, o = k[order], fwd[hit][order], rv[hit][order], ok[hit][order]
 
-        df, nph = cross_sectional_demean(pd.DataFrame({"hour": k // n_sym, "fwd": f}),
+        f_masked = np.where(o, f, np.nan)
+        df, nph = cross_sectional_demean(pd.DataFrame({"hour": k // n_sym, "fwd": f_masked}),
                                         "fwd", out_col="exc")
         exc = df["exc"].to_numpy("float64")
         # 去均值自检：逐小时均值必须为 0（残差在 1e-16 量级）

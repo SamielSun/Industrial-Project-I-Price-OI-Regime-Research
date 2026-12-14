@@ -228,9 +228,9 @@ def two_panel_figure(exp_ev, exp_cd, *, pct, ylab, suptitle, foot):
         ax.scatter(x[~sig], y[~sig], s=32, facecolor="white", edgecolor=COLORS[cell],
                    linewidth=1.4, zorder=3)
         ax.axhline(0, color="0.45", lw=0.7)
-        for xi, yi, ti in zip(x, y, ts):
-            ax.annotate(f"{yi:+.2f}\nt {ti:+.2f}", (xi, yi), textcoords="offset points",
-                        xytext=(0, 10), ha="center", va="bottom", fontsize=6.0,
+        for xi, yi, hi_i, ti in zip(x, y, hi, ts):
+            ax.annotate(f"{yi:+.2f}\nt {ti:+.2f}", (xi, max(yi, hi_i)), textcoords="offset points",
+                        xytext=(0, 5), ha="center", va="bottom", fontsize=6.0,
                         color=COLORS[cell], linespacing=1.05, clip_on=False)
         ax.set_xlim(-0.5, 3.5)
         ax.grid(axis="y", lw=0.3, alpha=0.4)
@@ -310,8 +310,8 @@ def main() -> int:
     save(two_panel_figure(
         "1 收益·均值", "15 日频·收益", pct=False, ylab="Δ excess return (bp)",
         suptitle="Fig 1 · Mean forward return: event weighting vs contract-day weighting",
-        foot="Left: event-weighted, 256,079 event-hours.  Right: contract-day-weighted, "
-             "139,670 signal-days.  Error bars = 95% CI (two-way clustered); "
+        foot="Left: event-weighted (h=1: 256,076; h=24: 255,807).  Right: contract-day-weighted "
+             "(h=1 down-group: 139,670).  Error bars = 95% CI (two-way clustered); "
              "filled marker = |t| > 1.96."),
         "f01_mean_return.png")
 
@@ -359,8 +359,8 @@ def main() -> int:
     save(two_panel_figure(
         "3 波动", "15 日频·波动", pct=True, ylab="% higher than benchmark",
         suptitle="Fig 3 · Realised volatility: event weighting vs contract-day weighting",
-        foot="Left: event-weighted, 256,079 event-hours.  Right: contract-day-weighted, "
-             "139,670 signal-days.  Error bars = 95% CI (two-way clustered); "
+        foot="Left: event-weighted (h=1: 256,076; h=24: 255,807).  Right: contract-day-weighted "
+             "(h=1 down-group: 139,670).  Error bars = 95% CI (two-way clustered); "
              "filled marker = |t| > 1.96.  The 1h column is the size of a one-bar move, not volatility."),
         "f03_volatility.png")
 

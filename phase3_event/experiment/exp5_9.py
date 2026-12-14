@@ -21,6 +21,7 @@
 """
 from __future__ import annotations
 
+import math
 import sys
 import time
 from pathlib import Path
@@ -126,6 +127,22 @@ def bucket_series(d: pd.DataFrame):
     return out, T
 
 
+def _nw_masked(vals: np.ndarray, mask: np.ndarray, lag: int) -> float:
+    """日历连续网格上的 Newey-West SE：仅在真实相邻（均在 mask 内）的日历对上计算自协方差。"""
+    n = int(mask.sum())
+    if n < 2:
+        return float("nan")
+    mu = float(vals[mask].mean())
+    e = np.where(mask, vals - mu, 0.0)
+    m = mask.astype("float64")
+    v = float((e * e).sum())
+    for l in range(1, lag + 1):
+        w = 1.0 - l / (lag + 1.0)
+        pair = m[l:] * m[:-l]
+        v += 2.0 * w * float((e[l:] * e[:-l] * pair).sum())
+    return math.sqrt(max(v, 0.0)) / n
+
+
 def exp9(d: pd.DataFrame, h: int, drop=()):
     """实验 9：逐日价差对比。返回 (四条信号的 r̄_k 行, 三个 Δ 行, 滞后)。"""
     if len(drop):
@@ -133,16 +150,16 @@ def exp9(d: pd.DataFrame, h: int, drop=()):
                         np.asarray(drop, dtype="int64"))].reset_index(drop=True)
     ser, _ = bucket_series(d)
     S = np.logical_and.reduce([ser[k][1] for k in ser])
-    lag = max(1, int(round(h / EXP9_BUCKET)))
+    lag = 3 if h >= 24 else max(1, int(round(h / EXP9_BUCKET)))
     lvl, dif = [], []
     for nm in ser:
-        x = ser[nm][0][S]
-        lvl.append(dict(experiment="9 逐日价差", h=h, cell=nm, estimate=float(x.mean()),
-                        se=nw_se(x, lag), n_periods=int(S.sum())))
+        arr = ser[nm][0]
+        lvl.append(dict(experiment="9 逐日价差", h=h, cell=nm, estimate=float(arr[S].mean()),
+                        se=_nw_masked(arr, S, lag), n_periods=int(S.sum())))
     for nm in ("纯价格", "纯 OI", "纯 funding"):
-        x = (ser["四状态"][0] - ser[nm][0])[S]
-        dif.append(dict(experiment="9 Δ", h=h, cell=f"四状态−{nm}", estimate=float(x.mean()),
-                        se=nw_se(x, lag), n_periods=int(S.sum()),
+        arr = ser["四状态"][0] - ser[nm][0]
+        dif.append(dict(experiment="9 Δ", h=h, cell=f"四状态−{nm}", estimate=float(arr[S].mean()),
+                        se=_nw_masked(arr, S, lag), n_periods=int(S.sum()),
                         _score=(ser["四状态"][2] - ser[nm][2]) / float(S.sum())))
     return lvl, dif, lag
 

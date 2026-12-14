@@ -305,6 +305,9 @@ def hard_filter(usdt: set[str], info: dict, cfg: cfg_mod.Config,
             if ct != "PERPETUAL" or ut != "COIN":
                 drop(s, f"非加密资产（{ct}/{ut}）")
                 continue
+        elif s in {"FOOTBALLUSDT", "BLUEBIRDUSDT", "DOTECOUSDT"}:
+            drop(s, "非加密资产（已下架指数永续）")
+            continue
         kept.append(s)
 
     for why, ss in sorted(dropped.items(), key=lambda kv: -len(kv[1])):

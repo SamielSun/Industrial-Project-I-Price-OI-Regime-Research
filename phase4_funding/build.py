@@ -207,12 +207,12 @@ def main_data() -> int:
     ev1 = b1[(b1.cell > 0) & (b1.state.between(0, 3))]
 
     # 1. n reconciliation
-    check("n rows cell1-4 & fund0-3 (h=1)", 255_857, len(ev1),
-          len(ev1) == 255_857)
-    for s, exp in [(0, 93_489), (1, 123_907), (2, 18_834), (3, 19_627)]:
+    check("n rows cell1-4 & fund0-3 (h=1)", 255_683, len(ev1),
+          len(ev1) == 255_683)
+    for s, exp in [(0, 93_284), (1, 123_938), (2, 18_834), (3, 19_627)]:
         got = int((ev1.state == s).sum())
         check(f"n state={s} (h=1)", exp, got, got == exp)
-    for s, exp in [(0, 9_499), (1, 9_461), (2, 3_377), (3, 2_777)]:
+    for s, exp in [(0, 9_495), (1, 9_465), (2, 3_377), (3, 2_777)]:
         # expected counts are cell-level sums over the four regimes, not a
         # cross-regime unique count (a contract-month can be in several regimes)
         got = sum(
@@ -221,7 +221,7 @@ def main_data() -> int:
             for c in (1, 2, 3, 4)
         )
         check(f"contract-months state={s} (h=1, cell-level sum)", exp, got, got == exp)
-    for cell, s, exp_rows, exp_cm in [(1, 1, 37_038, 2_384), (1, 3, 6_905, 752),
+    for cell, s, exp_rows, exp_cm in [(1, 1, 37_048, 2_385), (1, 3, 6_905, 752),
                                       (3, 3, 2_416, 584)]:
         sub = ev1[(ev1.cell == cell) & (ev1.state == s)]
         check(f"R{cell} x state{s} rows (h=1)", exp_rows, len(sub),

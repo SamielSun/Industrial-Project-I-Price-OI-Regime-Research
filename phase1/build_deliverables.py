@@ -74,8 +74,9 @@ METRICS = {
 
 
 def configure_paths(out_root: Path) -> None:
-    global DATA, FE, REF, QA, FIG, MANIFEST
+    global DATA, RAW, FE, REF, QA, FIG, MANIFEST
     DATA = out_root.resolve()
+    RAW = DATA / "raw"
     FE = DATA / "02_features" / "features_1h"
     REF = DATA / "03_reference"
     QA = DATA / "04_qa"
@@ -321,8 +322,9 @@ def compute_grid_drops(d: pd.DataFrame) -> dict:
         held_oi = 0
         for f in sorted((RAW / "metrics").glob("year=*.parquet")):
             t = pq.read_table(str(f), columns=["symbol", "create_time"]).to_pandas()
-            # 先按时间戳把 700 万行砍到几百行，再逐个查 —— 直接建全量 set 会慢一个量级
-            t = t[t["create_time"].isin(want)]
+            # 与 build_layer2.py 一致：按整点 floor("h") 并去重
+            t["create_time"] = t["create_time"].dt.floor("h")
+            t = t[t["create_time"].isin(want)].drop_duplicates(subset=["symbol", "create_time"])
             held_oi += sum(1 for k in zip(t["symbol"], t["create_time"]) if k in need)
         out["oi"] = {"missing": int(d["oi_missing"].sum()),
                      "grid": int(len(bm_oi)), "held": held_oi, "days": {}}
@@ -1090,10 +1092,11 @@ def checksum_targets() -> list:
         p = DATA / sub
         if p.exists():
             targets += [f for f in sorted(p.rglob("*")) if f.is_file()]
-    cache = DATA / "00_config" / "_cache"
+    cache_cfg = DATA / "00_config" / "_cache"
+    cache_raw = DATA / "raw" / "_cache"
     return [f for f in targets
             if f.name != "checksums.sha256" and f.suffix != ".part"
-            and cache not in f.parents]
+            and cache_cfg not in f.parents and cache_raw not in f.parents]
 
 
 def verify_checksums() -> int:

@@ -589,16 +589,16 @@ def gate_input(g: Gate, base: pd.DataFrame, samples: dict, invs: dict) -> None:
     head = base["in_universe"].to_numpy(dtype=bool)
     reg = base["regime"].to_numpy()
     g.near("事件表行数", len(base), 923235, tol=0, fmt="%.0f")
-    g.near("headline(in_universe) 行数", int(head.sum()), 256079, tol=0, fmt="%.0f")
+    g.near("headline(in_universe) 行数", int(head.sum()), 255905, tol=0, fmt="%.0f")
     cell_n = {c: int((reg[head] == c).sum()) for c in CELLS}
     g.check("headline 四格 n 之和 = headline 行数",
             sum(cell_n.values()) == int(head.sum()),
             f"{cell_n} = {sum(cell_n.values()):,}")
-    exp_all = {"R1": 74959, "R2": 50564, "R3": 44623, "R4": 85933}
+    exp_all = {"R1": 74899, "R2": 50547, "R3": 44611, "R4": 85848}
     for c in CELLS:
         g.near(f"headline 格 {c} 全量 n", cell_n[c], exp_all[c], tol=0, fmt="%.0f")
     g.near("headline 合约数（实验 14 的上界要用）",
-           int(base.loc[head, "symbol"].nunique()), 249, tol=0, fmt="%.0f")
+           int(base.loc[head, "symbol"].nunique()), 248, tol=0, fmt="%.0f")
     g.near("全样本合约数（285 个，本文件不用，只作对照）",
            int(base["symbol"].nunique()), 285, tol=0, fmt="%.0f")
     g.check("regime 只有 R1–R4 四个取值",
@@ -619,7 +619,7 @@ def gate_input(g: Gate, base: pd.DataFrame, samples: dict, invs: dict) -> None:
     dup = int(base.loc[head].duplicated(subset=["hour", "symbol"]).sum())
     g.check("(hour, symbol) 无重复（一个合约一小时一行）", dup == 0, f"重复 {dup} 行")
 
-    exp_ok = {1: 256076, 4: 256063, 8: 256028, 24: 255807}
+    exp_ok = {1: 255902, 4: 255889, 8: 255854, 24: 255633}
     exp_bad = {1: 3, 4: 16, 8: 51, 24: 272}
     for h in HS:
         g.near(f"h={h} 有效事件数（headline ∩ ok_{h}h）", len(samples[h]), exp_ok[h],
@@ -629,7 +629,7 @@ def gate_input(g: Gate, base: pd.DataFrame, samples: dict, invs: dict) -> None:
         g.check(f"h={h} 有效 + 无效 = headline 行数",
                 len(samples[h]) + len(invs[h]) == int(head.sum()),
                 f"{len(samples[h]):,} + {len(invs[h])} = {len(samples[h]) + len(invs[h]):,}")
-    exp_cell24 = {"R1": 74875, "R2": 50519, "R3": 44585, "R4": 85828}
+    exp_cell24 = {"R1": 74815, "R2": 50502, "R3": 44573, "R4": 85743}
     got24 = samples[24]["regime"].value_counts()
     for c in CELLS:
         g.near(f"h=24 格 {c} n", int(got24.get(c, 0)),
@@ -659,7 +659,7 @@ def gate_exp10(g: Gate, core: pd.DataFrame, samples: dict[int, pd.DataFrame]) ->
         g.check(f"★ h={h} 四格 n 之和 = 该 h 的有效事件数",
                 n_sum == SUB_N[h], f"{n_sum:,} / {SUB_N[h]:,}")
         g.check(f"h={h} 四格 n_invalid 之和 = headline − 有效数",
-                inv_sum == 256079 - SUB_N[h], f"{inv_sum} / {256079 - SUB_N[h]}")
+                inv_sum == 255905 - SUB_N[h], f"{inv_sum} / {255905 - SUB_N[h]}")
         g.check(f"h={h} 四格 share_of_sample 之和 = 1（1e-12）",
                 abs(float(sub["share_of_sample"].sum()) - 1.0) <= 1e-12,
                 f"{float(sub['share_of_sample'].sum()):.16f}")
@@ -841,7 +841,7 @@ def gate_exp15(g, by_sym: pd.DataFrame, by_state: pd.DataFrame,
     cap = n_sym * len(CELLS) * len(HS)
     g.check("★ by_symbol 行数 ≤ 合约数 × 4 格 × 4 h", len(by_sym) <= cap,
             f"{len(by_sym):,} ≤ {n_sym} × 4 × 4 = {cap:,}")
-    g.check("by_symbol 的合约数 = 249", n_sym == 249, f"{n_sym}")
+    g.check("by_symbol 的合约数 = 248", n_sym == 248, f"{n_sym}")
     g.check("★ by_symbol 每 h 的 n 之和 = 该 h 的有效事件数（没丢行）",
             all(int(by_sym.loc[by_sym["h"] == h, "n"].sum()) == SUB_N[h] for h in HS),
             "；".join(f"h={h} {int(by_sym.loc[by_sym['h'] == h, 'n'].sum()):,}/{SUB_N[h]:,}"
@@ -871,13 +871,13 @@ def gate_exp15(g, by_sym: pd.DataFrame, by_state: pd.DataFrame,
     dev_state = _agg_deviation(by_state, kept)
     g.check("★ by_state（low/mid/high）按 n 加权的均值 = 排除 unknown 后的均值（16 组，1e-12）",
             dev_state <= 1e-12, f"max|Δ| = {dev_state:.1e}")
-    g.check("★ 两张表每 h 的 n + n_invalid (+ unknown) = headline 事件数（256,079）",
+    g.check("★ 两张表每 h 的 n + n_invalid (+ unknown) = headline 事件数（255,905）",
             all(int(by_sym.loc[by_sym["h"] == h, "n"].sum())
-                + int(by_sym.loc[by_sym["h"] == h, "n_invalid"].sum()) == 256079
+                + int(by_sym.loc[by_sym["h"] == h, "n_invalid"].sum()) == 255905
                 for h in HS)
             and all(int(by_state.loc[by_state["h"] == h, "n"].sum())
                     + int(by_state.loc[by_state["h"] == h, "n_invalid"].sum())
-                    + gone[h] == 256079
+                    + gone[h] == 255905
                     for h in HS),
             "；".join(f"h={h} {int(by_sym.loc[by_sym['h'] == h, 'n'].sum()):,}"
                      f"+{int(by_sym.loc[by_sym['h'] == h, 'n_invalid'].sum())}" for h in HS))
@@ -941,7 +941,7 @@ def gate_tables(g: Gate, tables: dict[str, pd.DataFrame]) -> None:
     exp_rows = {"descriptive_core": len(CELLS) * len(HS),
                 "descriptive_path": len(CELLS) * len(HS),
                 "rev_prob": len(CELLS) * len(HS),
-                "descriptive_by_symbol": 3980, "descriptive_by_state": 48}
+                "descriptive_by_symbol": 3964, "descriptive_by_state": 48}
     for name, df in tables.items():
         g.check(f"{name} 行数 = {exp_rows[name]}", len(df) == exp_rows[name],
                 f"{len(df)} 行")

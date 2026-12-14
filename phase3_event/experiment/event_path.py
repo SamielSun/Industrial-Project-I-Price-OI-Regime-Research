@@ -78,7 +78,7 @@ def main() -> int:
     lr = np.where(ok, lr, 0.0)
     n_ok = ok.sum(axis=1)
     mu = lr.sum(axis=1) / np.maximum(n_ok, 1)
-    exc = lr - mu[:, None]
+    exc = np.where(ok, lr - mu[:, None], 0.0)
     cs = np.concatenate([np.zeros((1, n_s)), np.cumsum(exc, axis=0)], axis=0)
 
 
@@ -101,17 +101,23 @@ def main() -> int:
         cum = np.stack([cs[t_idx + k, j_idx] - lo for k in KS], axis=1)
         n_ev = len(t_idx)
         mean = cum.mean(axis=0)
-        se = np.empty(len(KS))
-        for i in range(len(KS)):
-            sc = np.bincount(j_idx, weights=(cum[:, i] - mean[i]), minlength=n_s)
-            se[i] = math.sqrt(float(np.sum(sc ** 2))) / n_ev
+        m_idx = t_idx // 730
+        n_m = int(m_idx.max()) + 1
+        cm_idx = j_idx * n_m + m_idx
+        def _cgm_se(mat: np.ndarray, mvec: np.ndarray) -> np.ndarray:
+            out = np.empty(len(KS))
+            for i in range(len(KS)):
+                e = mat[:, i] - mvec[i]
+                vc = float(np.sum(np.bincount(j_idx, weights=e, minlength=n_s) ** 2)) / n_ev ** 2
+                vm = float(np.sum(np.bincount(m_idx, weights=e, minlength=n_m) ** 2)) / n_ev ** 2
+                vcm = float(np.sum(np.bincount(cm_idx, weights=e, minlength=n_s * n_m) ** 2)) / n_ev ** 2
+                out[i] = math.sqrt(max(vc + vm - vcm, 0.0))
+            return out
+        se = _cgm_se(cum, mean)
         # 相对事件时刻（k=0）的累计：左图收在 0，右图从 0 出发
         rel = cum - cum[:, [24]]
         mean_rel = rel.mean(axis=0)
-        se_rel = np.empty(len(KS))
-        for i in range(len(KS)):
-            sc = np.bincount(j_idx, weights=(rel[:, i] - mean_rel[i]), minlength=n_s)
-            se_rel[i] = math.sqrt(float(np.sum(sc ** 2))) / n_ev
+        se_rel = _cgm_se(rel, mean_rel)
         for i, k in enumerate(KS):
             rows.append({"sample": "headline", "cell": f"R{cell}", "k": int(k),
                          "mean": float(mean[i]), "se": float(se[i]),

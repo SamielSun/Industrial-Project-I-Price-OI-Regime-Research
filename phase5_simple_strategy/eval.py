@@ -55,7 +55,7 @@ def sharpe_ci(r: np.ndarray, reps: int = 2000, block: int = 5,
     return float(lo), float(hi)
 
 
-def daily_metrics(daily: pd.DataFrame, years: float) -> dict:
+def daily_metrics(daily: pd.DataFrame, years: float, turnover: float = 0.0) -> dict:
     eq, r = bt.equity_path(daily)
     sd = float(np.std(r, ddof=1)) if len(r) > 1 else np.nan
     mu = float(np.mean(r)) if len(r) else np.nan
@@ -66,16 +66,17 @@ def daily_metrics(daily: pd.DataFrame, years: float) -> dict:
                 t_stat=mu / (sd / np.sqrt(len(r))) if sd and sd > 0 else np.nan,
                 ann_ret=cagr, ann_vol=sd * np.sqrt(ANN),
                 mdd=float(np.min(eq / np.maximum.accumulate(eq) - 1.0)) if len(eq) else 0.0,
-                turnover=0.0, total_ret=total)
+                turnover=turnover, total_ret=total)
 
 
 def stats(tr: pd.DataFrame, sk: dict, daily: pd.DataFrame, dgross: pd.DataFrame,
-          d0: int, d1: int, hold: int, label: str) -> dict:
+          d0: int, d1: int, hold: int, label: str,
+          tr_gross: pd.DataFrame | None = None) -> dict:
     k = tr[tr.kept]
     years = (d1 - d0 + 1) / 365.0
     m = bt.metrics(daily, tr, years)
-    mg = bt.metrics(dgross, tr.assign(cost=0.0,
-                                      net_pnl=tr.price_pnl + tr.fund_pnl), years)
+    trg = tr_gross if tr_gross is not None else tr.assign(cost=0.0, net_pnl=tr.price_pnl + tr.fund_pnl)
+    mg = bt.metrics(dgross, trg, years)
     eq_path, r_path = bt.equity_path(daily)
     lo, hi = sharpe_ci(r_path)
     notional = float(k.notional.sum()) if len(k) else np.nan
@@ -103,9 +104,9 @@ def run_arm(ev: pd.DataFrame, hold: int, mkt, fund, d0: int, d1: int, size=None,
             direction: int = 1):
     tr, sk = bt.run(ev, hold, mkt, fund, size=size, direction=direction)
     daily = bt.daily_frame(tr, mkt, d0, d1)
-    trg = tr.assign(cost=0.0, net_pnl=tr.price_pnl + tr.fund_pnl)
+    trg, _, = bt.run(ev, hold, mkt, fund, size=size, direction=direction, cost_per_side=0.0)
     dgross = bt.daily_frame(trg, mkt, d0, d1)
-    return tr, sk, daily, dgross
+    return tr, sk, daily, dgross, trg
 
 
 # --------------------------------------------------------------------------
@@ -145,16 +146,17 @@ def random_events(ev: pd.DataFrame, members: pd.DataFrame, rng) -> pd.DataFrame:
 
 
 def buy_and_hold(mkt, members: pd.DataFrame, d0: int, d1: int,
-                 cost_side: float = bt.COST_PER_SIDE) -> pd.DataFrame:
+                 cost_side: float = bt.COST_PER_SIDE) -> tuple[pd.DataFrame, pd.DataFrame, float]:
     day = (mkt.keys % bt.H) // 24
     s = pd.DataFrame(dict(code=mkt.code, day=day, close=mkt.close))
     s = s[(s["day"] >= d0 - 1) & (s["day"] <= d1)]
     px = s.groupby(["code", "day"])["close"].last().unstack(0).sort_index()
     ret = px.pct_change(fill_method=None)
     days = list(range(d0, d1 + 1))
-    port = pd.Series(0.0, index=days)
-    cost = pd.Series(0.0, index=days)
+    r_gross = pd.Series(0.0, index=days)
+    r_cost = pd.Series(0.0, index=days)
     prev_w: dict[int, float] = {}
+    total_turn = 0.0
     for mth, blk in members.groupby("month"):
         start = (pd.Timestamp(f"{mth}-01", tz="UTC") - bt.T0).days
         nb = (pd.Timestamp(f"{mth}-01", tz="UTC") + pd.offsets.MonthBegin(1) - bt.T0).days
@@ -166,20 +168,34 @@ def buy_and_hold(mkt, members: pd.DataFrame, d0: int, d1: int,
             continue
         w = {c: 1.0 / len(codes) for c in codes}
         turn = sum(abs(w.get(c, 0.0) - prev_w.get(c, 0.0)) for c in set(w) | set(prev_w))
-        cost[blk_days[0]] = turn * cost_side * bt.EQUITY0
+        total_turn += turn
+        r_cost[blk_days[0]] = turn * cost_side
         for d in blk_days:
             r = 0.0
             for c, wc in w.items():
                 x = ret.at[d, c] if c in ret.columns else np.nan
                 if np.isfinite(x):
                     r += wc * x
-            port[d] = r * bt.EQUITY0
+            r_gross[d] = r
         prev_w = dict(w)
-    out = pd.DataFrame(dict(day=days, price=port.reindex(days).to_numpy(),
-                            funding=0.0, cost=cost.reindex(days).to_numpy()))
-    out["net"] = out.price - out.cost
-    out["date"] = bt.T0 + pd.to_timedelta(out.day, unit="D")
-    return out
+
+    def _comp_frame(r_arr: np.ndarray, c_arr: np.ndarray) -> pd.DataFrame:
+        eq = bt.EQUITY0
+        p_dol, c_dol, n_dol = [], [], []
+        for rg, rc in zip(r_arr, c_arr):
+            pd_ = eq * rg
+            cd_ = eq * rc
+            nd_ = pd_ - cd_
+            p_dol.append(pd_); c_dol.append(cd_); n_dol.append(nd_)
+            eq += nd_
+        return pd.DataFrame(dict(day=days, price=p_dol, funding=0.0, cost=c_dol,
+                                 net=n_dol, date=bt.T0 + pd.to_timedelta(days, unit="D")))
+
+    rg_arr = r_gross.reindex(days).to_numpy("float64")
+    rc_arr = r_cost.reindex(days).to_numpy("float64")
+    bh_net = _comp_frame(rg_arr, rc_arr)
+    bh_gross = _comp_frame(rg_arr, np.zeros_like(rc_arr))
+    return bh_net, bh_gross, total_turn
 
 
 # --------------------------------------------------------------------------
@@ -203,8 +219,9 @@ def main() -> int:
             tst = _slice(ev, *w["test"]).reset_index(drop=True)
             if len(tst) == 0:
                 continue
-            tr, sk, daily, dg = run_arm(tst, hold, mkt, fund, d0, d1)
-            row = stats(tr, sk, daily, dg, d0, d1, hold, label=arm["name"])
+            tr, sk, daily, dg, trg = run_arm(tst, hold, mkt, fund, d0, d1,
+                                             direction=arm.get("direction", 1))
+            row = stats(tr, sk, daily, dg, d0, d1, hold, label=arm["name"], tr_gross=trg)
             row.update(window=wname, variant="base", role=arm["role"],
                        target_vol=np.nan)
             rows.append(row)
@@ -225,30 +242,34 @@ def main() -> int:
             key = (kind, hold)
             if key not in cache:
                 ev = baseline_events(tst, kind, -1)
-                tr, sk, daily, dg = run_arm(ev, hold, mkt, fund, d0, d1)
-                cache[key] = stats(tr, sk, daily, dg, d0, d1, hold, label=kind)
+                tr, sk, daily, dg, trg = run_arm(ev, hold, mkt, fund, d0, d1,
+                                                 direction=arm.get("direction", 1))
+                cache[key] = stats(tr, sk, daily, dg, d0, d1, hold, label=kind, tr_gross=trg)
             row = dict(cache[key])
             row.update(arm=f"{arm['name']}:{kind}", window="main", variant="baseline")
             brows.append(row)
         ev = R.select(base, arm)
         rv = random_events(_slice(ev, *MAIN["test"]), mem, rng)
-        tr, sk, daily, dg = run_arm(rv.sort_values(["hour", "code"]).reset_index(drop=True),
-                                    hold, mkt, fund, d0, d1)
-        row = stats(tr, sk, daily, dg, d0, d1, hold, label="random")
+        tr, sk, daily, dg, trg = run_arm(rv.sort_values(["hour", "code"]).reset_index(drop=True),
+                                         hold, mkt, fund, d0, d1,
+                                         direction=arm.get("direction", 1))
+        row = stats(tr, sk, daily, dg, d0, d1, hold, label="random", tr_gross=trg)
         row.update(arm=f"{arm['name']}:random", window="main", variant="baseline")
         brows.append(row)
 
-    bh = buy_and_hold(mkt, mem, d0, d1)
-    m = daily_metrics(bh, (d1 - d0 + 1) / 365.0)
-    bh_gross = bh.assign(net=bh.price)
-    mg = daily_metrics(bh_gross, (d1 - d0 + 1) / 365.0)
-    lo, hi = sharpe_ci(bh.net.to_numpy("float64") / bt.EQUITY0)
+    years = (d1 - d0 + 1) / 365.0
+    bh, bh_gross, bh_turn = buy_and_hold(mkt, mem, d0, d1)
+    m = daily_metrics(bh, years, turnover=bh_turn / years if years > 0 else 0.0)
+    mg = daily_metrics(bh_gross, years, turnover=bh_turn / years if years > 0 else 0.0)
+    _, r_bh = bt.equity_path(bh)
+    lo, hi = sharpe_ci(r_bh)
+    eq_bh, _ = bt.equity_path(bh)
     brows.append(dict(arm="buy_and_hold", window="main", variant="baseline",
                       n_events=np.nan, n_trades=np.nan, skip_gap=np.nan,
                       skip_overlap=np.nan, skip_cap=np.nan, price_bp=np.nan,
                       fund_bp=np.nan, cost_bp=np.nan, net_bp=np.nan,
                       cost_star_bp=np.nan,
-                      net_bp_cap=float(bh.net.sum()) / bt.EQUITY0 * 1e4,
+                      net_bp_cap=float(bh.net.sum()) / float(np.mean(eq_bh)) * 1e4,
                       gross_sharpe=mg["sharpe"], net_sharpe=m["sharpe"],
                       ci_lo=lo, ci_hi=hi, t_stat=m["t_stat"], ann_ret=m["ann_ret"],
                       ann_vol=m["ann_vol"], mdd=m["mdd"], turnover=m["turnover"],
@@ -262,30 +283,30 @@ def main() -> int:
     for arm in R.ARMS:
         hold = arm["hold"]
         ev = _slice(R.select(bases[hold], arm), *MAIN["test"]).reset_index(drop=True)
-        tr, sk, _, _ = run_arm(ev, hold, mkt, fund, d0, d1)
+        tr, sk, _, _, _ = run_arm(ev, hold, mkt, fund, d0, d1,
+                                  direction=arm.get("direction", 1))
         k = tr[tr.kept].copy()
         idx = k["i"].to_numpy()
-        k["net_ret"] = k.net_pnl / k.notional
         for dim, col, fmt in (("cell", "cell", int), ("state", "state", int),
                               ("mkt_vol", "mkt_vol_lab", str)):
             k["_g"] = ev[col].to_numpy()[idx]
             for key, gg in k.groupby("_g"):
+                noti = float(gg["notional"].sum())
                 reg_rows.append(dict(arm=arm["name"], dim=dim, key=fmt(key),
-                                     n=len(gg), net_bp=float(gg["net_ret"].mean() * 1e4),
-                                     price_bp=float(gg["price_pnl"].sum()
-                                                    / gg["notional"].sum() * 1e4),
-                                     fund_bp=float(gg["fund_pnl"].sum()
-                                                   / gg["notional"].sum() * 1e4)))
+                                     n=len(gg),
+                                     net_bp=float(gg["net_pnl"].sum() / noti * 1e4),
+                                     price_bp=float(gg["price_pnl"].sum() / noti * 1e4),
+                                     fund_bp=float(gg["fund_pnl"].sum() / noti * 1e4)))
         k["_g"] = ev["sym"].to_numpy()[idx]
         for sym, gg in k.groupby("_g"):
+            noti = float(gg["notional"].sum())
             ast_rows.append(dict(arm=arm["name"], sym=sym, n=len(gg),
-                                 net_bp=float(gg["net_ret"].mean() * 1e4)))
+                                 net_bp=float(gg["net_pnl"].sum() / noti * 1e4)))
+        noti_all = float(k["notional"].sum())
         reg_rows.append(dict(arm=arm["name"], dim="all", key="all", n=len(k),
-                             net_bp=float(k["net_ret"].mean() * 1e4),
-                             price_bp=float(k["price_pnl"].sum()
-                                            / k["notional"].sum() * 1e4),
-                             fund_bp=float(k["fund_pnl"].sum()
-                                           / k["notional"].sum() * 1e4)))
+                             net_bp=float(k["net_pnl"].sum() / noti_all * 1e4),
+                             price_bp=float(k["price_pnl"].sum() / noti_all * 1e4),
+                             fund_bp=float(k["fund_pnl"].sum() / noti_all * 1e4)))
     pd.DataFrame(reg_rows).to_csv(TBL / "p5_by_regime.csv", index=False)
     pd.DataFrame(ast_rows).to_csv(TBL / "p5_by_asset.csv", index=False)
 
@@ -294,18 +315,20 @@ def main() -> int:
     for arm in R.ARMS:
         hold = arm["hold"]
         ev = _slice(R.select(bases[hold], arm), *MAIN["test"]).reset_index(drop=True)
-        tr, sk, daily, dg = run_arm(ev, hold, mkt, fund, d0, d1)
-        for _, r in daily.iterrows():
+        tr, sk, daily, dg, _ = run_arm(ev, hold, mkt, fund, d0, d1,
+                                       direction=arm.get("direction", 1))
+        for (_, r), (_, rg) in zip(daily.iterrows(), dg.iterrows()):
             drows.append(dict(arm=arm["name"], variant="base", date=r["date"],
                               price=r["price"], funding=r["funding"],
-                              cost=r["cost"], net=r["net"]))
+                              cost=r["cost"], net=r["net"], gross_net=rg["net"]))
     pd.DataFrame(drows).to_csv(TBL / "p5_daily.csv", index=False)
 
     yrows = []
     for arm in R.ARMS:
         hold = arm["hold"]
         ev = R.select(bases[hold], arm)
-        tr, sk, _, _ = run_arm(ev, hold, mkt, fund, 0, 1)
+        tr, sk, _, _, _ = run_arm(ev, hold, mkt, fund, 0, 1,
+                                  direction=arm.get("direction", 1))
         k = tr[tr.kept].copy()
         k["yr"] = (bt.T0 + pd.to_timedelta(k["entry_time"], unit="h")).dt.year.to_numpy()
         for yr, gg in k.groupby("yr"):

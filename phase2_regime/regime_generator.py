@@ -227,9 +227,9 @@ def label_contract(sym: str, ts: np.ndarray, close: np.ndarray, oi: np.ndarray,
     fail_at[(~bar_missing) & (qv == 0)] = "halt"
     fail_at[(~bar_missing) & (qv != 0) & ~(np.isfinite(oi) & (oi > 0))] = "no_oi"
 
-    # ---- funding：结算序列（funding_rate 对齐 ts） ----
+    # ---- funding：结算序列（funding_rate 已按 ts_end = ts + 1h 对齐） ----
     fsel = np.isfinite(f_rate)
-    f_ts = ts[fsel]
+    f_ts = pd.DatetimeIndex(ts[fsel]) + pd.Timedelta(hours=1)
     f_rate_ok = f_rate[fsel]
     if len(f_ts):
         fser = pd.Series(f_rate_ok, index=pd.DatetimeIndex(f_ts))
@@ -839,8 +839,7 @@ def main() -> int:
     d_out = OUT / "regime_labels"
     if args.subset and d_out.exists() and any(d_out.rglob("*.parquet")):
         raise SystemExit(
-            f"--subset 会按子集覆盖整月 chunk，而 {d_out} 已有产出。
-"
+            f"--subset 会按子集覆盖整月 chunk，而 {d_out} 已有产出。\n"
             "请换一个 --out-root（推荐），或先手动备份再删除该目录。")
     d_out.mkdir(parents=True, exist_ok=True)
     (OUT / "tables").mkdir(parents=True, exist_ok=True)

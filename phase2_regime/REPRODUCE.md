@@ -82,7 +82,7 @@ Every field carries its evidence in the docstrings of config.py; the full reason
 | label rows written | 10,274,187 |
 | parquet chunks | 228 |
 | schema validation | 228 chunks checked, 0 failed |
-| wall time | 3199 s |
+| wall time | 282 s |
 
 ## Related command
 

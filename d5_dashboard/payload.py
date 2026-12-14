@@ -39,12 +39,15 @@ def _hourly_stats(root: Path, col: str, kind: str, want: pd.DataFrame) -> pd.Dat
     The rolling windows span months, so the series must be concatenated BEFORE the
     rolling operations - doing it per monthly chunk makes every window too short.
     """
-    parts = [pd.read_parquet(f, columns=["symbol", "ts_end", col]) for f in _files(root)]
+    extra = ["bar_missing", "quote_volume"] if kind == "vol" else ["oi_missing"]
+    parts = [pd.read_parquet(f, columns=["symbol", "ts_end", col] + extra) for f in _files(root)]
     d = pd.concat(parts, ignore_index=True)
     del parts
     d = d.sort_values(["symbol", "ts_end"], kind="mergesort")
     if kind == "vol":
-        d["r"] = np.log(d.groupby("symbol")[col].pct_change(fill_method=None).add(1.0))
+        ok_px = (~d["bar_missing"].fillna(False)) & (d["quote_volume"] > 0) & (d[col] > 0)
+        d["_px"] = np.where(ok_px, d[col], np.nan)
+        d["r"] = np.log(d.groupby("symbol")["_px"].pct_change(fill_method=None).add(1.0))
         d["v24"] = d.groupby("symbol")["r"].transform(
             lambda s: s.rolling(24, min_periods=18).std())
         d["med"] = d.groupby("symbol")["v24"].transform(
@@ -55,7 +58,10 @@ def _hourly_stats(root: Path, col: str, kind: str, want: pd.DataFrame) -> pd.Dat
         d["ratio"] = d["v24"] / d["med"]
         return want.merge(d[["symbol", "ts_end", "v24bp", "ratio", "x"]],
                           on=["symbol", "ts_end"], how="left")
-    d["x"] = d.groupby("symbol")[col].pct_change(24, fill_method=None)
+    else:
+        ok_oi = (~d["oi_missing"].fillna(False)) & (d[col] > 0)
+        d["_oi"] = np.where(ok_oi, d[col], np.nan)
+        d["x"] = d.groupby("symbol")["_oi"].pct_change(24, fill_method=None)
     return want.merge(d[["symbol", "ts_end", "x"]], on=["symbol", "ts_end"], how="left")
 
 
@@ -90,12 +96,13 @@ def build() -> dict:
     last = pd.read_parquet(_files(LAB)[-1], columns=["ts_end"]).ts_end.max()
     cutoff = last - pd.Timedelta(days=HOURS_WINDOW_DAYS)
 
-    cols = ["symbol", "ts_end", "regime", "excl_reason", "price_change", "oi_change",
+    cols = ["symbol", "ts_end", "regime", "excl_reason", "in_universe", "price_change", "oi_change",
             "funding_negative", "funding_neutral", "funding_high", "funding_extreme",
             "funding_p25", "funding_p75", "funding_p90", "mkt_vol_state"]
     parts = []
     for p in _files(LAB):
         d = pd.read_parquet(p, columns=cols)
+        d = d[d["in_universe"].fillna(False)]
         parts.append(d[(d["ts_end"].dt.hour == 0) | (d["ts_end"] > cutoff)])
     bars = pd.concat(parts, ignore_index=True)
     del parts
@@ -132,7 +139,7 @@ def build() -> dict:
 
     bars["day"] = (bars["ts_end"] - pd.Timedelta(hours=1)).dt.strftime("%Y-%m-%d")
     bars["hour"] = (bars["ts_end"] - pd.Timedelta(hours=1)).dt.hour.astype("int8")
-    bars["month"] = bars["day"].str[:7]
+    bars["month"] = bars["ts_end"].dt.strftime("%Y-%m")
 
     mem = pd.read_parquet(MEM)
     bars = bars.merge(mem[["symbol", "month", "rank"]], on=["symbol", "month"], how="inner")

@@ -107,7 +107,7 @@ def main() -> int:
 
     # funding state agrees with p4_base at the snapshot hour
     if BASE1.exists():
-        hh_abs = int((pd.Timestamp(dd, tz="UTC") + pd.Timedelta(hours=int(hh)) - T0).total_seconds() // 3600)
+        hh_abs = int((pd.Timestamp(dd, tz="UTC") + pd.Timedelta(hours=int(hh)) - T0).total_seconds() // 3600) + 1
         b = pd.read_parquet(BASE1, columns=["sym", "hour", "state"])
         for probe in (hh_abs, hh_abs - 1):
             bb = b[(b.hour == probe) & (b.state >= 0)]

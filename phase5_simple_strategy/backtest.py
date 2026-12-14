@@ -164,7 +164,8 @@ def load_base(h: int = 1) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 def run(events: pd.DataFrame, hold: int, mkt: Market, fund: Funding,
         size: np.ndarray | None = None, max_units: float = MAX_UNITS,
-        seed: int = 20240501, direction: int = 1) -> tuple[pd.DataFrame, dict]:
+        seed: int = 20240501, direction: int = 1,
+        cost_per_side: float = COST_PER_SIDE) -> tuple[pd.DataFrame, dict]:
     """Execute one rule x horizon.  events needs columns code and hour.
 
     direction +1 is long, -1 is short.  The gate is two-sided, so an arm can in
@@ -223,7 +224,7 @@ def run(events: pd.DataFrame, hold: int, mkt: Market, fund: Funding,
 
     d = float(1 if direction >= 0 else -1)
     # PnL per unit of notional: scale-free, so it can be applied to any size.
-    net_ret = d * (exit_px / entry_px - 1.0) - d * r_sum - 2.0 * COST_PER_SIDE
+    net_ret = d * (exit_px / entry_px - 1.0) - d * r_sum - 2.0 * cost_per_side
 
     # ---- sequential pass: one position per contract, gross budget, equity ----
     # Tie-break among simultaneous candidates is RANDOM (fixed seed), not by
@@ -274,7 +275,7 @@ def run(events: pd.DataFrame, hold: int, mkt: Market, fund: Funding,
         direction=np.full(n, d),
         price_pnl=d * qty * (exit_px - entry_px),
         fund_pnl=-d * r_sum * notional,
-        cost=notional * COST_PER_SIDE * 2.0,
+        cost=notional * cost_per_side * 2.0,
         n_settle=r_n, n_settle_missing=missing, kept=keep,
     ))
     trades["price_ret"] = d * (trades.exit_px / trades.entry_px - 1.0)

@@ -94,7 +94,7 @@ Zaremba et al. (2021) test more than 3,600 coins and find that the previous day'
 
 In our study, Phase 3 rebuilds that rule on exactly the same events: long when price is up past its threshold, short when it is down, open interest ignored. On the top fifty at hourly frequency it earns −1.43 bp at one hour and stays negative at the longer horizons. Momentum in liquid coins turns out to be a daily phenomenon that does not reach the hourly grid.
 
-Naredla (2026) is the closest precedent to our study in design. Using perpetual basis and hourly funding as state coordinates for regime detection, he finds that they beat hidden-Markov and rolling-volatility baselines on forward-volatility regimes by five to seven percentage points, while failing to predict sub-daily direction. The shape of the result is the same with different state variables, and it is the strongest prior that the volatility finding in Section 6.1 is not an artefact.
+Naredla (2026) is the closest precedent to our study in design. Using perpetual basis, hourly funding, spot returns and 24-hour realised volatility as state coordinates for regime detection, he finds that they beat a univariate hidden-Markov baseline on forward-volatility regimes by five to seven percentage points and edge out a rolling-volatility baseline by 0.5 to 1.8 percentage points, while failing to predict sub-daily direction. The shape of the result is the same with different state variables, and it is the strongest prior that the volatility finding in Section 6.1 is not an artefact.
 
 ### 2.3 Costs and the distance between a signal and a strategy
 
@@ -185,7 +185,7 @@ The labels have one free parameter, the threshold, and it is worth knowing what 
 
 ### 4.4 Event study: what each experiment tests
 
-Forward returns are close-to-close over 1, 4, 8 and 24 hours. Each is reported twice: raw, and net of the same-hour mean across the whole labelled pool, not only the contracts in the universe. The second quantity, written y_raw and called the market-neutral return below, is therefore the forward return minus the same-hour market-wide mean. That cross-section holds 174 contracts an hour across 41,639 labelled hours, and y_raw is the quantity that carries any claim about alpha. Three objects recur and are not interchangeable: the raw forward return, the market-neutral return y_raw just defined, and the increment, which is the regression coefficient against the same-direction benchmark and therefore a difference between a cell and its benchmark rather than a level.
+Forward returns are close-to-close over 1, 4, 8 and 24 hours. Each is reported twice: raw, and net of the same-hour mean across the valid (`excl_reason == "ok"`) labelled pool, not only the contracts in the universe. The second quantity, written y_raw and called the market-neutral return below, is therefore the forward return minus the same-hour market-wide mean. That cross-section averages 171 contracts an hour (median 173) across 40,898 valid hours (7,010,789 contract-hour rows), and y_raw is the quantity that carries any claim about alpha. Three objects recur and are not interchangeable: the raw forward return, the market-neutral return y_raw just defined, and the increment, which is the regression coefficient against the same-direction benchmark and therefore a difference between a cell and its benchmark rather than a level.
 
 Estimation is a fixed-effects regression of the forward return on the regime indicator, with contract and month effects, so the coefficient is the regime less its same-direction benchmark. Standard errors are two-way clustered on contract and calendar month (Cameron, Gelbach and Miller, 2011; Petersen, 2009), for the reason set out in Section 2.4. The event-study tests are two-sided on the mean against the same-direction benchmark. The gate in Section 4.6 is two-sided, because there the sign of the mean also chooses the side of the trade.
 
@@ -198,7 +198,7 @@ Eight experiments carry a test, and they run in the order Phase 3 specified them
 | 3 | Do regimes separate future volatility? | Forward realised volatility against the same benchmark |
 | 4 | Does the move continue or reverse? | Reversal probability against the same-direction benchmark |
 | 5–7 | Can price, open interest or funding alone do the work? | Each single-signal spread against zero |
-| 8 | Is the timing arbitrary? | Regime return against 1,000 random-time draws per contract |
+| 8 | Is the timing arbitrary? | Regime return against 1,000 global calendar-hour shifts preserving cross-sectional and temporal clustering |
 | 9 | Does the four-state spread beat the three baselines? | Twelve gaps, with the random-timing result as a fourth reference |
 | 15 | Does it hold when one vote is given per contract-day? | The same events reweighted |
 
@@ -222,11 +222,11 @@ Seven blocks make up Phase 4, and they run in this order:
 | P4-6 | Does R4 recover faster in some volatility states? | R4 only, split by market-volatility state: mean, reversal share, median drawdown | descriptive, not a test of recovery speed |
 | P4-7 | Are high and extreme the same rows? | The same cells recounted on a five-way split, with high-only, extreme and degenerate kept apart, at both weightings | descriptive |
 
-Each family is declared per weighting and horizon, and the two weightings are reported side by side, one vote per event and one vote per contract-day, because the choice between them is not innocent. P4-7 checks the labels rather than the results. In most rows the 90th percentile equals the 75th, so high and extreme are then the same rows. The block separates high-only from extreme, labels the remainder degenerate, and recounts the same cells on that five-way split. It carries no test of its own. The beta block is reported but not used as a result: of 384 estimates 72 survive, and the event and contract-day versions differ in sign in several cells.
+Each family is declared per weighting and horizon, and the two weightings are reported side by side, one vote per event and one vote per contract-day, because the choice between them is not innocent. P4-7 checks the labels rather than the results. In most rows the 90th percentile equals the 75th, so high and extreme are then the same rows. The block separates high-only from extreme, labels the remainder degenerate, and recounts the same cells on that five-way split. It carries no test of its own. The beta block is reported but not used as a result: of 256 tested estimates (plus 128 untested raw-return rows) 72 survive, and the event and contract-day versions differ in sign in several cells.
 
 ### 4.6 From regimes to strategies
 
-A contrast compares two cell means. A level is what a position in one cell earns. The two can point in opposite directions. R3 with negative funding has the largest contrast that survives correction, +5.29 bp per hour, against a market-neutral level of +5.56 bp: the contrast is real and the position is still too small to pay for a round trip.
+A contrast compares two cell means. A level is what a position in one cell earns. The two can point in opposite directions. R3 with negative funding has the largest contrast that survives correction, +5.29 bp under contract-day weighting at the 1-hour horizon, against a market-neutral level of +5.56 bp: the contrast is real and the position is still too small to pay for a round trip.
 
 A surviving cell maps to one rule: enter at the open of the first bar within two hours of the event, and exit at the close h hours after entry, or at the last available close if the contract stops printing. Each signal is 2% of the equity at entry, and gross exposure cannot exceed that capital, so at most fifty positions are open at once. A contract holds one position; a signal that arrives while it is open is dropped. Cost is 20 bp per round trip, 10 bp on entry and 10 bp on exit, and every strategy reports its break-even cost.
 
@@ -362,7 +362,7 @@ None of the three baselines is profitable after costs. Their pooled long-short s
 
 *Figure 12. The four-state spread minus each single-signal baseline on the same days, in basis points, with the underlying gaps in the table. Delta is the four-state rule minus that baseline; error bars are 95% intervals from a Newey-West lag-1 estimator.*
 
-The timing is not arbitrary. Against 1,000 random draws of the same contracts with the same number of events each, ten of sixteen cells fall outside the 5–95% band. Seven fall below it and three above, so the states select hours that differ from random timing, and mostly differ for the worse. The framework can select, but it cannot profit.
+The timing is not arbitrary, though clustering matters. Against 1,000 global calendar-hour shifts that preserve cross-sectional and temporal clustering, eight of sixteen cells fall inside the 5–95% band, seven fall below it, and one sits above it. Thus the states select hours that differ from random timing mainly on the downside, and cannot profit.
 
 ![Figure 13](figs/r2_placebo.png)
 
@@ -372,7 +372,7 @@ The timing is not arbitrary. Against 1,000 random draws of the same contracts wi
 
 Funding conditions the size of the next move, not its direction. Forward volatility is higher in every funding state than at neutral, continuation and reversal shift only when funding is negative, and the mean return barely moves at all.
 
-- Volatility responds at almost every horizon. Eighty-three of the ninety-six log-volatility contrasts survive BH correction and the drop-5 check, and all are positive: +6.1% on average for negative funding against neutral, +10.1% for high and +17.6% for extreme. Distance from neutral matters, not its sign, so both tails carry more volatility than the middle. The thirteen failures sit in the negative column, seven of them in R1, and four at R3 high and extreme at one hour.
+- Volatility responds at almost every horizon. Eighty-four of the ninety-six log-volatility contrasts survive BH correction and the drop-5 check, and all are positive: +6.1% on average for negative funding against neutral, +10.1% for high and +17.6% for extreme. Distance from neutral matters, not its sign, so both tails carry more volatility than the middle. The twelve failures sit seven in R1 negative, one in R2 negative, and four at R3 high and extreme at one hour.
 
 - Reversal shifts only in the negative tail, and splits by direction. Seven contrasts survive, all of them negative against neutral. Where price rose, negative funding makes continuation more likely: −1.84 pp for R1 at one hour and −2.46 for R2 at eight. Where price fell, the same state makes reversal more likely: +1.46 pp for R4 at one hour, +2.86 for R3 at eight and +2.64 at twenty-four.
 
@@ -403,16 +403,16 @@ Each gate rules out a different way for a backtest to lie. G1 asks whether the f
 
 | Strategy | Source | Cell | Horizon | Events | Trades | Gross = break-even, bp | Net bp | Gross Sharpe | Net Sharpe |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|
-| A1 | Phase 4 | R4, negative funding | 8 | 28,486 | 20,602 | 10.38 | −9.62 | 0.73 | −0.62 |
-| B1 | Phase 3 | R4, market volatility high | 1 | 36,047 | 36,047 | 9.26 | −10.74 | 1.24 | −1.41 |
+| A1 | Phase 4 | R4, negative funding | 8 | 28,399 | 20,551 | 10.27 | −9.73 | 0.67 | −0.63 |
+| B1 | Phase 3 | R4, market volatility high | 1 | 36,055 | 36,055 | 9.32 | −10.68 | 1.38 | −1.41 |
 
-Both fail on the same thing: a gross edge of about ten basis points against a twenty basis point round trip. That gross edge is the break-even cost, the per-trade cost at which net PnL is zero: 10.38 bp for A1 and 9.26 bp for B1. A1 earns 8.79 bp on price and 1.59 bp on funding, for 10.38 bp gross; at 20 bp it loses 9.62 bp per trade and its net Sharpe is −0.62. B1 earns 9.32 bp on price and −0.06 bp on funding, for 9.26 bp, and its net Sharpe is −1.41.
+Both fail on the same thing: a gross edge of about ten basis points against a twenty basis point round trip. That gross edge is the break-even cost, the per-trade cost at which net PnL is zero: 10.27 bp for A1 and 9.32 bp for B1 (net-equity notional-weighted; equal-weighted zero-cost runs average 8.24 bp and 9.30 bp). A1 earns 8.71 bp on price and 1.56 bp on funding, for 10.27 bp gross; at 20 bp it loses 9.73 bp per trade and its net Sharpe is −0.63. B1 earns 9.38 bp on price and −0.06 bp on funding, for 9.32 bp, and its net Sharpe is −1.41.
 
 ![Figure 15](figs/r3_equity.png)
 
-*Figure 15. Cumulative return net of the 20 bp round trip (solid) and gross of it (dashed), over the underwater curve. Right: portfolio-level statistics, with per-trade numbers in Table 2.*
+*Figure 15. Cumulative return net of the 20 bp round trip (solid) and true zero-cost compounded gross return (dashed), over the underwater curve. Right: portfolio-level statistics, with per-trade numbers in Table 2.*
 
-The figure puts the same result in the usual form. A1 loses 9.4% of its capital a year on 14.2% volatility with a 47% maximum drawdown; B1 loses 15.7% on 11.6% with 54%. Gross return ends at +39% and +46%, net at −36% and −54%, and the gap between the two lines is the round trip, charged 20,602 and 36,047 times. Win rates say the same thing from the other side: gross of costs the two arms win 51.9% and 55.9% of trades, and the 20 bp charge takes both below half, because the median gross trade is 10 to 18 bp.
+The figure puts the same result in the usual form. A1 loses 9.5% of its capital a year on 14% volatility with a 47% maximum drawdown; B1 loses 15.7% on 12% with 54%. True zero-cost compounded gross return ends at +46% and +95%, net at −36% and −54%, and the gap between the two lines is the cumulative effect of the 20 bp round trip charged 20,551 and 36,055 times. By comparison, an equal-weighted monthly-rebalanced buy-and-hold benchmark over the same 50-contract universe returns −88.3% (−37.9% annualised, net Sharpe −0.22). Win rates say the same thing from the other side: gross of costs the two arms win 51.9% and 55.9% of trades, and the 20 bp charge takes both below half, because the median gross trade is 10 to 18 bp.
 
 ![Figure 16](figs/r3_year.png)
 
@@ -426,9 +426,9 @@ Raw forward returns measure the market as much as the signal. Across the four ce
 
 ## 7 Conclusion
 
-The question was whether price and open interest together describe regimes with tradable return information. In this market, at this frequency, they do not. The direction of the next hours has no stable sign: 6 of the 16 increments are significant when every event-hour counts equally, two positive and four negative, and the sign reverses in every cell when every contract-day counts once, with R1 and R4 turning negative. A portfolio built from the labels loses money at every horizon, and the two cells that clear the gates earn 10.38 and 9.26 bp gross against a 20 bp round trip.
+The question was whether price and open interest together describe regimes with tradable return information. In this market, at this frequency, they do not. The direction of the next hours has no stable sign: 6 of the 16 increments are significant when every event-hour counts equally, two positive and four negative, and the sign reverses in every cell when every contract-day counts once, with R1 and R4 turning negative. A portfolio built from the labels loses money at every horizon, and the two cells that clear the gates earn 10.27 and 9.32 bp gross against a 20 bp round trip.
 
-What the labels do describe is the size of the next move. All 16 cell-horizon increments in forward volatility are positive and survive correction and the removal of the five most influential contracts; the funding-conditioned replication keeps 83 of 96 contrasts, every one positive, from +6.1% for negative funding to +17.6% for extreme. Both tails sit above the neutral middle, so what matters is distance from neutral rather than the sign of the rate. That is an input to sizing and risk budgets, not a directional arm.
+What the labels do describe is the size of the next move. All 16 cell-horizon increments in forward volatility are positive and survive correction and the removal of the five most influential contracts; the funding-conditioned replication keeps 84 of 96 contrasts, every one positive, from +6.1% for negative funding to +17.6% for extreme. Both tails sit above the neutral middle, so what matters is distance from neutral rather than the sign of the rate. That is an input to sizing and risk budgets, not a directional arm.
 
 **Contributions.**
 
@@ -440,7 +440,7 @@ What the labels do describe is the size of the next move. All 16 cell-horizon in
 
 ## 8 Future Development
 
-The report is in-sample throughout: the design was written after the full sample had been seen, and nothing has been run blind. The data cover one venue, Binance, over four and a half years, which is short for a strategy that trades twelve to twenty-two times a day. Funding states are own-history percentiles; in 57% of rows the 75th and 90th coincide, so the extreme column mixes two different populations. Execution is a single 20 bp round trip with no impact model. There is also no liquidation feed, which is why the recovery-speed question stays open. The grid is hourly; 4- and 8-hour bars were built but never used.
+The report is in-sample throughout: the design was written after the full sample had been seen, and nothing has been run blind. The data cover one venue, Binance, over four and a half years, which is short for a strategy that trades twelve to twenty-two times a day. Funding states are own-history percentiles; in 57% of rows the 75th and 90th coincide, so the extreme column mixes two different populations. Execution is a single 20 bp round trip with no impact model. There is also no liquidation feed, which is why the recovery-speed question stays open. The grid is hourly; 4-hour, 8-hour and 1-day bars were built, with 1-day used only for label threshold sensitivity.
 
 Future work follows from those limits. A five-minute grid would tighten entry timing and test whether the 20 bp charge is the binding constraint or an artefact of the hourly grid. A funding state built on a cross-sectional rank, or on absolute levels rather than own-history percentiles, would remove the degenerate cells. The same design could be run on a second venue, where open interest is measured independently, to see whether the regime is local or market-wide.
 
@@ -537,12 +537,12 @@ Every row below is a filter on the hourly grid, and each one removes a different
 | Stage | Units | What it means |
 |---|---:|---|
 | Hourly grid | 7,253,002 rows, 285 contracts, 57 months | one row per contract-hour; a missing bar stays as a row and is flagged, not dropped |
-| Labelled panel | 7,252,717 rows, 41,639 hours, 174 contracts an hour | one row fewer per contract, because the last bar has no next bar to price a forward return |
+| Labelled panel | 7,252,717 rows, 41,639 hours, 174 contracts an hour | one row fewer per contract, because the first bar of each contract has no previous bar to compute price and OI changes |
 | Labelled events | 923,235 rows, 12.7% of the grid | both changes above their own trailing 90-day p70 |
-| Universe | 2,700 contract-months, 249 contracts, 54 months | 50 contracts a month, four gates and a ranking (below); 54 rather than 57 months because the first three lack history |
-| Headline sample | 256,079 events | in universe, exclusion flag ok, cell 1 to 4 |
-| With a 1-hour forward | 256,076 events | three events have no forward price |
-| With a funding state | 255,857 events | 219 events, 0.09%, have no percentile defined |
+| Universe | 2,700 contract-months, 248 contracts, 54 months | 50 contracts a month, four gates and a ranking (below); 54 rather than 57 months because the first three lack history |
+| Headline sample | 255,905 events | in universe, exclusion flag ok, cell 1 to 4 |
+| With a 1-hour forward | 255,902 events | three events have no forward price |
+| With a funding state | 255,683 events | 219 events, 0.09%, have no percentile defined |
 | Funding settlements | 1,229,941 | 8-hour 52%, 4-hour 45%, 1-hour 3% of settlements, 0.1% on a two-hour schedule |
 
 The universe is rebuilt at every month start, and a contract has to pass four gates before it is ranked.
@@ -558,7 +558,7 @@ Liquidity enters as a ranking: contracts that pass all four are ordered by the m
 
 ### Appendix E — Label robustness
 
-Both label definitions were varied and the effect on the analysis sample recorded. Neither variation changes the sign of any result in the text.
+Threshold sensitivity checks label shares across p55 to p80 without re-running downstream Phase 3–5 regressions; funding label separation checks the disjoint buckets and notes thin-cell sign differences (e.g. R3 at 1h).
 
 **Threshold level.** Moving the event threshold from the 55th to the 80th percentile of each contract's own trailing distribution cuts the labelled share from 23.0% to 7.5% at one hour. The mix inside the labelled set is more stable than the count: the largest shift in any regime's share is 1.8 percentage points at p70 and 3.8 points at p80, and 5.5 and 11.8 points at one day.
 

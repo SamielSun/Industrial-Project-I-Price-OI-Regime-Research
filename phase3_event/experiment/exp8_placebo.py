@@ -56,26 +56,29 @@ def load(h: int) -> pd.DataFrame:
 
 
 def placebo(d: pd.DataFrame, h: int) -> list[dict]:
-    """每个 regime vs 同合约的纯随机时刻（任何小时都算）。"""
+    """每个 regime vs 保留时间聚集性与截面相关性的随机平移安慰剂检验。"""
     rng = np.random.default_rng(SEED + h)   # 每个期限一条独立、可复现的随机流
     cc = d["symbol"].to_numpy("int64")
+    hh = d["hour"].to_numpy("int64")
     y = d["y_raw"].to_numpy("float64")
     cell = d["cell"].to_numpy()
-    n_cl = int(cc.max()) + 1
-    bounds = np.searchsorted(cc, np.arange(n_cl + 1))
-    starts, lens = bounds[:-1], bounds[1:] - bounds[:-1]
+    h0 = int(hh.min())
+    hh_rel = hh - h0
+    n_h = int(hh_rel.max()) + 1
+    n_s = int(cc.max()) + 1
+    y_grid = np.full((n_h, n_s), np.nan, dtype="float64")
+    y_grid[hh_rel, cc] = y
     rows = []
     for name, cid in CELLS.items():
         ev = np.flatnonzero(cell == cid)
         cid_ev = cc[ev]
+        h_ev = hh_rel[ev]
         act = float(y[ev].mean())
         sim = np.empty(REPS)
-        k = 0
-        while k < REPS:
-            b = min(CHUNK, REPS - k)
-            off = (rng.random((b, ev.size)) * lens[cid_ev]).astype("int64")
-            sim[k:k + b] = y[starts[cid_ev][None, :] + off].mean(axis=1)
-            k += b
+        shifts = rng.integers(1, n_h, size=REPS)
+        for k, delta in enumerate(shifts):
+            vals = y_grid[(h_ev + delta) % n_h, cid_ev]
+            sim[k] = float(np.nanmean(vals))
         p5, p50, p95 = (float(x) for x in np.percentile(sim, [5, 50, 95]))
         lo, hi = float((sim <= act).mean()), float((sim >= act).mean())
         rows.append({"experiment": "8 安慰剂", "h": h, "cell": name,
@@ -94,11 +97,9 @@ def main() -> int:
     for h in HS:
         rows.extend(placebo(load(h), h))
     df = pd.DataFrame(rows)
-    df["note"] = (f"随机时刻 = 与该 regime 同一批合约的**全部小时**里均匀抽（任何状态，"
-                  f"不管价格/OI 动没动）；每个格子 {REPS} 轮；"
+    df["note"] = (f"随机平移 = 保留截面与时间聚集性的全局日历小时平移；每个格子 {REPS} 轮；"
                   "p_placebo 是双侧经验 p（2×min(≤,≥)）；单位 bp；种子 = config.EVENT.random_seed + h，轮数 = config.EVENT.random_draws。"
-                  "只做收益：反转概率在随机时刻上没有定义。"
-"只做收益：反转概率在随机时刻上没有定义。")
+                  "只做收益：反转概率在随机时刻上没有定义。")
     df.to_parquet(TBL / "placebo.parquet", index=False)
     df.to_csv(TBL / "placebo.csv", index=False, encoding="utf-8")
     log(f"写盘 placebo.parquet / .csv（{len(df)} 行）")

@@ -243,7 +243,7 @@ def main() -> int:
             if h == 1 and weighting == "event":
                 d = pd.DataFrame([r for r in rows1 if r["h"] == 1
                                   and r["weighting"] == "event"])
-                for r, s, nrow, ncm in [(1, "neutral", 37_038, 2_384),
+                for r, s, nrow, ncm in [(1, "neutral", 37_048, 2_385),
                                         (1, "high", 13_184, 1_183),
                                         (1, "extreme", 6_905, 752),
                                         (3, "extreme", 2_416, 584)]:

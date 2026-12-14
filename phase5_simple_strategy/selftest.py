@@ -86,9 +86,11 @@ def main() -> int:
     checks.append(("entry bar never precedes the event bar",
                    bool((k.entry_time >= k.hour).all())))
     checks.append(("exit strictly after entry", bool((k.exit_time > k.entry_time).all())))
-    gap = k.sort_values("entry_time").groupby("code")["entry_time"].diff()
-    checks.append(("no same-contract overlap (min entry-to-entry gap > 0)",
-                   bool(gap.dropna().min() > 0)))
+    ks = k.sort_values(["code", "entry_time"])
+    same = ks["code"].to_numpy()[:-1] == ks["code"].to_numpy()[1:]
+    min_gap = int((ks["entry_time"].to_numpy()[1:][same] - ks["exit_time"].to_numpy()[:-1][same]).min())
+    checks.append(("no same-contract overlap (min exit-to-next-entry gap >= 0: %d)" % min_gap,
+                   min_gap >= 0))
     d0, d1d = int(k.entry_time.min()) // 24, int(k.exit_time.max()) // 24
     dd = bt.daily_frame(tr, mkt, d0, d1d)
     e_daily = abs(float(dd.net.sum()) - float(k.net_pnl.sum()))

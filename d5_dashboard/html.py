@@ -178,7 +178,10 @@ function scatter(day, syms){
   for (const p of pts) ymax = Math.max(ymax, Math.abs(p[I.oi24]));
   ymax = Math.min(0.2, ymax * 1.15);
   const X = function(v){ return L + v * (W - L - R); };
-  const Y = function(v){ return (H - B) - ((v + ymax) / (2 * ymax)) * (H - B - T); };
+  const Y = function(v){
+    const vc = Math.max(-ymax, Math.min(ymax, v));
+    return (H - B) - ((vc + ymax) / (2 * ymax)) * (H - B - T);
+  };
   let s = "<svg width='"+W+"' height='"+H+"' viewBox='0 0 "+W+" "+H+"' style='border:1px solid #e2e8f0;background:#fff'>";
   for (let k = -2; k <= 2; k++){
     const y = Y(k * ymax / 2);
@@ -350,7 +353,7 @@ PAGE = """<!doctype html>
 <div class="sub">Universe: the top 50 contracts by liquidity in that month, ranked 1..50.
 <span id="bsum" style="color:#1a202c;font-weight:600"></span></div>
 
-<h2>1. Master table (all 50, by liquidity rank)</h2>
+<h2>1. Master table (universe contracts, by liquidity rank)</h2>
 <div class="sub"><b>state @ bar</b> is the regime label at that hour &mdash; usually
 <span class="tag quiet">no regime</span>, because a regime is an hourly event flag, not a persistent
 state. <b>last event</b> is the most recent regime inside the 24h window ending at that hour.

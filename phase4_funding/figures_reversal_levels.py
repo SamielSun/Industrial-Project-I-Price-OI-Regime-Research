@@ -41,15 +41,12 @@ def rates() -> dict:
     for h in HS:
         d = m[m[f"ok_{h}h"].fillna(False)].copy()
         d["rev"] = d[f"rev_{h}h"]
-        ev_tab = {}
+        ev_tab, cd_tab = {}, {}
         for key, flag in STATES:
-            ev_tab[key] = (d.loc[d[flag].fillna(False)].groupby("regime")["rev"].mean() * 100).round(2)
-        dd = d.groupby(["symbol", "day", "regime"])["rev"].mean().reset_index()
-        cd_tab = {}
-        for key, flag in STATES:
-            sub = d.loc[d[flag].fillna(False), ["symbol", "day", "regime"]].drop_duplicates()
-            dr = dd.merge(sub, on=["symbol", "day", "regime"], how="inner")
-            cd_tab[key] = (dr.groupby("regime")["rev"].mean() * 100).round(2)
+            sub = d.loc[d[flag].fillna(False)]
+            ev_tab[key] = (sub.groupby("regime")["rev"].mean() * 100).round(2)
+            dd = sub.groupby(["symbol", "day", "regime"])["rev"].mean().reset_index()
+            cd_tab[key] = (dd.groupby("regime")["rev"].mean() * 100).round(2)
         out["event"][h] = pd.DataFrame(ev_tab)
         out["contract_day"][h] = pd.DataFrame(cd_tab)
     return out

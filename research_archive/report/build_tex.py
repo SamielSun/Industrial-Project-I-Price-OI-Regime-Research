@@ -213,7 +213,7 @@ while i < n:
         continue
     mt = re.match(r"^\*\*Table (\d+)\.\s*(.*?)\*\*$", s)
     if mt:
-        caption = "Table " + mt.group(1) + ". " + mt.group(2)
+        caption = mt.group(2)
         i += 1
         while i < n and not lines[i].strip():
             i += 1
@@ -248,7 +248,10 @@ while i < n:
                 body.append(r"\centering")
                 body.append(r"\includegraphics[width=\linewidth,height=0.90\textheight,keepaspectratio]{" + path.replace("d5_full.png", "d5_full_p%d.png" % part) + "}")
                 if cap:
-                    body.append(r"\caption*{Figure 17. " + inline(cap) + " (" + str(part) + " of 2)}")
+                    if part == 1:
+                        body.append(r"\caption{" + inline(cap) + " (1 of 2)}")
+                    else:
+                        body.append(r"\caption*{Figure (continued) (2 of 2)}")
                 body.append(r"\end{figure}")
                 body.append("")
             i = k + 1

@@ -318,11 +318,13 @@ def main() -> int:
     log(f"  评测对象 {len(all_syms)} 个合约（= 候选池）")
     log(f"  评测月份 {months[0]} .. {months[-1]}（{len(months)} 个）")
 
-    # ---- 逐合约的派生量（与月份无关）----
+    # ---- 逐合约的派生量（按 as-of cut 因果计算，避免未来信息泄露）----
     daily = (d.groupby(["symbol", "day"])["quote_volume"].sum()
               .reset_index().rename(columns={"quote_volume": "qv"}))
     daily["act"] = daily["qv"] > 0
-    last_act = daily[daily["act"]].groupby("symbol")["day"].max()
+    active_daily = daily[daily["act"]]
+    last_act = active_daily.groupby("symbol")["day"].max()
+    NON_CRYPTO_INDEX_DELISTED = {"FOOTBALLUSDT", "BLUEBIRDUSDT", "DOTECOUSDT"}
 
     # ---- exchangeInfo（闸 4）----
     log("")
@@ -391,16 +393,20 @@ def main() -> int:
             lambda s: max_run_true(s.to_numpy()))
         win_days_all = pd.date_range(lo, cut, freq="D", inclusive="left").date
         cut_np = np.datetime64(cut.tz_convert(None))
+        # 严格 as-of cut 的最后活跃日（仅用 day < cut 的观测，不使用未来复牌信息）
+        last_act_asof = active_daily[active_daily["day"] < cut].groupby("symbol")["day"].max()
+        live_cutoff = cut - pd.Timedelta(days=7)
 
         for s in all_syms:
             base = base_asset_of(s)
             rec = info.get(s)
             arr = bars_cum.get(s, np.array([], dtype="datetime64[ns]"))
+            la_asof = last_act_asof.get(s, pd.NaT)
             r: dict = {
                 "symbol": s, "month": m, "base_asset": base,
                 "liq": float(liq[s]) if s in liq.index and pd.notna(liq.get(s)) else np.nan,
                 "bars_before": int(np.searchsorted(arr, cut_np)),
-                "last_active": last_act.get(s, pd.NaT),
+                "last_active": la_asof,
                 "oi_cov": float(cov[s]) if s in cov.index else np.nan,
                 # 窗口内没有任何行 → 记 NaN（未知），不是 0（完美）。
                 # 旧写法让 3② 对「无数据」放行、而 3① 拦下 —— 两条闸对同一情况判断相反，
@@ -411,23 +417,17 @@ def main() -> int:
 
             # ---- 四条闸 ----
             g1 = base not in stable
-            live = (pd.notna(r["last_active"]) and r["last_active"] >= cut)
+            live = (pd.notna(la_asof) and la_asof >= live_cutoff)
             g2a = r["bars_before"] >= cfg.min_history_bars
             g2 = g2a and (live or not cfg.require_live_at_month_start)
             g3a = (pd.notna(r["oi_cov"]) and r["oi_cov"] >= cfg.min_oi_coverage)
             g3b = r["oi_max_gap_h"] <= cfg.max_oi_gap_hours
             g3 = g3a and g3b
-            # 闸 4 的判据【只有分类字段】。代币化股票/ETF/商品/外汇是
-            # TRADIFI_PERPETUAL，3 个合成指数永续是 PERPETUAL/INDEX，都被挡住。
-            # 故意的例外：PAXG/XAUT 被标成 PERPETUAL/COIN，按此判据放行 ——
-            # 它们是链上发行的加密原生合约（24/7、无收盘时段），
-            # 属于 note 所说的 "crypto perpetual futures"；
-            # 反之代币化股票有交易时段，闭市时 OI/资金费率语义会变。
-            # 分类表里查不到的按加密资产处理：它们是已下架的合约
-            # （exchangeInfo 只含当前挂牌），而池里的非加密标的都是近年才上的，
-            # 不会出现在下架名单里。实测候选池 285 个里 14 个查不到（全部是加密资产）。
-            g4 = rec is None or (rec.get("contractType") == "PERPETUAL"
-                                 and rec.get("underlyingType") == "COIN")
+            # 闸 4 的判据【只有分类字段】，并对已下架但属 PERPETUAL/INDEX 的合约显式拦截。
+            g4 = (s not in NON_CRYPTO_INDEX_DELISTED) and (
+                rec is None or (rec.get("contractType") == "PERPETUAL"
+                                and rec.get("underlyingType") == "COIN")
+            )
 
             reasons = []
             if not g1:

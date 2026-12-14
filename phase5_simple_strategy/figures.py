@@ -4,7 +4,7 @@
 
 f01  cumulative net PnL and drawdown, both arms, full sample
 f02  cost* (gross per trade) against the 20bp taker round trip
-f03  executable per-trade PnL by year -- the decay story
+f03  gross per-trade PnL (cost*) by year -- the decay story
 """
 from __future__ import annotations
 
@@ -43,7 +43,11 @@ def f01_tearsheet(daily: pd.DataFrame, rules: pd.DataFrame) -> None:
         t_ = pd.to_datetime(d["date"])
         eq, _ = bt.equity_path(d)
         cum = eq / bt.EQUITY0 * 100 - 100
-        gross = cum + d["cost"].cumsum().to_numpy() / bt.EQUITY0 * 100
+        if "gross_net" in d.columns:
+            eq_g, _ = bt.equity_path(d.assign(net=d["gross_net"]))
+            gross = eq_g / bt.EQUITY0 * 100 - 100
+        else:
+            gross = cum + d["cost"].cumsum().to_numpy() / bt.EQUITY0 * 100
         ax_eq.plot(t_, cum, color=C[arm], lw=1.6, label=arm)
         ax_eq.plot(t_, gross, color=C[arm], lw=0.8, ls="--", alpha=0.55)
         wealth = 1.0 + cum / 100.0

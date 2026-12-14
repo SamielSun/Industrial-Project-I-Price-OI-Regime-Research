@@ -36,9 +36,12 @@ C_FS = {"neg": "#2b6cb0", "neu": "#718096", "high": "#dd6b20", "ext": "#7b341e"}
 
 
 def market_range() -> pd.Series:
-    """市场上 (high-low)/close 的横截面中位数，24h 平滑。"""
-    f = pd.read_parquet(FEAT, columns=["ts_end", "high", "low", "close", "bar_missing"])
-    f = f[(~f.bar_missing.fillna(False)) & (f.close > 0) & (f.high >= f.low)]
+    """市场上 (high-low)/close 的横截面中位数，24h 平滑（与 regime_generator 口径一致：in_universe + quote_volume > 0 + low > 0）。"""
+    lab = pd.read_parquet(LAB, columns=["symbol", "ts_end", "in_universe"])
+    lab = lab[lab["in_universe"].fillna(False)]
+    f = pd.read_parquet(FEAT, columns=["symbol", "ts_end", "high", "low", "close", "bar_missing", "quote_volume"])
+    f = f[(~f.bar_missing.fillna(False)) & (f.quote_volume > 0) & (f.low > 0) & (f.close > 0) & (f.high >= f.low)]
+    f = f.merge(lab[["symbol", "ts_end"]], on=["symbol", "ts_end"], how="inner")
     f["rng"] = (f.high - f.low) / f.close
     h = f.groupby("ts_end")["rng"].median().sort_index()
     return h.rolling(24, min_periods=12).mean()
@@ -50,7 +53,8 @@ def main() -> int:
     lab["month"] = lab.ts_end.dt.tz_localize(None).dt.to_period("M").astype(str)
     lab = lab[(lab.month >= START) & (lab.month <= END)]
 
-    mk = lab.groupby(["month", "mkt_vol_state"]).size().unstack(fill_value=0)
+    lab_mk = lab[lab["mkt_vol_state"].isin(["low", "mid", "high"])]
+    mk = lab_mk.groupby(["month", "mkt_vol_state"]).size().unstack(fill_value=0)
     mk = mk.div(mk.sum(axis=1), axis=0) * 100
     mk = mk.reindex(columns=["low", "mid", "high"], fill_value=0)
 

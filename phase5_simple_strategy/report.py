@@ -167,7 +167,7 @@ def main() -> int:
     A("f02 每笔毛边际（cost*）对 {:.0f}bp taker 往返；两条臂都没到线，最好的是 {}（{:.2f}bp，差 {:.2f}bp）。"
       .format(COST, best["arm"], best["cost_star_bp"], COST - best["cost_star_bp"]))
     A("")
-    A("![f03 逐年可执行净收益](../data/08_strategy/figures/f03_year_decay.png)")
+    A("![f03 逐年毛边际（cost*）](../data/08_strategy/figures/f03_year_decay.png)")
     A("")
     hi = year[year["cost_star_bp"] > COST]
     A("f03 逐年毛边际（全样本），虚线是 {:.0f}bp 成本。越过线的组合：{}。"

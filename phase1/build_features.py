@@ -190,13 +190,13 @@ def build_symbol(sym: str, ks: dict, mis: dict, ois: dict, fus: dict,
                           | base["oi"].isna()).astype(bool)
     st["oi_missing"] = int(base["oi_missing"].sum())
 
-    # ---- funding ----
+    # ---- funding（按 ts_end 对齐结算时刻，见 lib/schema.py & docstring）----
     f = fus.get(sym)
     if f is not None:
         base = base.merge(
             f.drop_duplicates(subset=["ts_funding"], keep="last")
-             .rename(columns={"ts_funding": "ts"}),
-            on="ts", how="left")
+             .rename(columns={"ts_funding": "ts_end"}),
+            on="ts_end", how="left")
         st["结算次数"] = int(base["funding_rate"].notna().sum())
         st["funding未join上"] = max(0, len(f) - st["结算次数"])
     else:
@@ -205,14 +205,15 @@ def build_symbol(sym: str, ks: dict, mis: dict, ois: dict, fus: dict,
         st["funding未join上"] = 0
     # interval 前向填充：非结算小时填【上一次结算公布的区间】
     before = int(base["funding_interval_hours"].isna().sum())
-    # 网格起点之前可能已有结算（实测 154 个，涉及 55 个合约）。LEFT JOIN 只看得见
-    # 网格内的结算，所以 g0 之后到首次网格内结算之间的小时会错误地留 null。
-    # 用最后一个【网格外】结算的区间做种子。
-    if f is not None and len(f):
-        pre = f[f["ts_funding"] < g0].sort_values("ts_funding")
+    # 网格起点之前可能已有结算。LEFT JOIN 只看得见网格内的结算，
+    # 仅在首行（ts_end = g0 + 1h）仍为 NaN 时用最后一个网格外结算播种，
+    # 再由 ffill() 向后传播 —— 不可对全表 fillna，否则会覆盖后续周期切换。
+    if f is not None and len(f) and pd.isna(base["funding_interval_hours"].iloc[0]):
+        first_end = g0 + pd.Timedelta(hours=1)
+        pre = f[f["ts_funding"] < first_end].sort_values("ts_funding")
         if len(pre):
-            base["funding_interval_hours"] = base["funding_interval_hours"].fillna(
-                float(pre["funding_interval_hours"].iloc[-1]))
+            base.loc[base.index[0], "funding_interval_hours"] = float(
+                pre["funding_interval_hours"].iloc[-1])
             st["interval网格前播种"] = 1
     base["funding_interval_hours"] = base["funding_interval_hours"].ffill()
     st["interval回填"] = before - int(base["funding_interval_hours"].isna().sum())

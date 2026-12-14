@@ -47,7 +47,7 @@ TABLE_DIR = ROOT / "data/06_event_study/tables/freq=1h"
 T0 = pd.Timestamp("2021-12-01", tz="UTC")
 CELLS = ((1, 1), (2, 1), (3, -1), (4, -1))
 METRICS = (("15 日频·收益", "y"), ("15 日频·波动", "lrv"))
-ANCHOR = {1: 39_292, 2: 32_147, 3: 28_457, 4: 46_846}     # h=1 的（合约×日）组数锚点
+ANCHOR = {1: 39_271, 2: 32_138, 3: 28_454, 4: 46_812}     # h=1 的（合约×日）组数锚点（剔除 FOOTBALLUSDT 后）
 
 
 def aggregate(d: pd.DataFrame) -> pd.DataFrame:
